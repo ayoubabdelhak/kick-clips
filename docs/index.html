@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>كليب كِيك — كليبات من فود كِيك</title>
+<meta name="description" content="حط رابط فود كِيك، واخرج كليبات عمودية 1080×1920 جاهزة للنشر. فابور، بلا تسجيل.">
+<meta name="theme-color" content="#080A09">
+<meta property="og:title" content="كليب كِيك">
+<meta property="og:description" content="من فود 6 سوايع لـ5 كليبات واجدين للنشر.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+
+<div class="glow" aria-hidden="true"></div>
+
+<header class="top">
+  <a class="brand" href="./">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="6" cy="6" r="2.6"/><circle cx="6" cy="18" r="2.6"/>
+        <path d="M8.2 7.6 20 19M8.2 16.4 20 5"/>
+      </svg>
+    </span>
+    <span class="brand-txt">كليب كِيك</span>
+  </a>
+  <span class="pill">فابور · بلا تسجيل</span>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <h1>من فود 6 سوايع<br>لـ<span class="hl">5 كليبات</span> واجدين للنشر.</h1>
+    <p>حط رابط الفود ديال كِيك، اختار شحال بغيت، وخلي الباقي علينا. كنديرو العمودي 1080×1920 بوحدنا.</p>
+  </section>
+
+  <div class="layout">
+
+    <form class="card form" id="form" novalidate>
+
+      <div class="field">
+        <label for="vod">رابط الفود</label>
+        <div class="input-row">
+          <input id="vod" name="vod" type="url" inputmode="url" dir="ltr" autocomplete="off"
+                 spellcheck="false" placeholder="https://kick.com/channel/videos/…">
+          <button type="button" class="btn-ghost" id="pasteBtn">لصق</button>
+        </div>
+        <p class="hint" id="vodHint">حل الفود فـ كِيك، وانسخ الرابط من فوق. كيبدا بـ <code dir="ltr">kick.com/</code></p>
+      </div>
+
+      <div class="field">
+        <label>شحال من كليب</label>
+        <div class="chips" role="radiogroup" aria-label="شحال من كليب">
+          <label class="chip"><input type="radio" name="clips" value="3"><span>3</span></label>
+          <label class="chip"><input type="radio" name="clips" value="5" checked><span>5</span></label>
+          <label class="chip"><input type="radio" name="clips" value="8"><span>8</span></label>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>طول الكليب</label>
+        <div class="chips" role="radiogroup" aria-label="طول الكليب بالثواني">
+          <label class="chip"><input type="radio" name="len" value="30"><span>30 ثانية</span></label>
+          <label class="chip"><input type="radio" name="len" value="60" checked><span>60 ثانية</span></label>
+          <label class="chip"><input type="radio" name="len" value="90"><span>90 ثانية</span></label>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="label-row">
+          <label for="reelToggle">ريل عمودي 9:16</label>
+          <button type="button" class="switch" id="reelToggle" role="switch" aria-checked="true" aria-labelledby="reelLabel">
+            <span class="knob"></span>
+          </button>
+        </div>
+        <p class="hint" id="reelLabel">كيتحول لـ1080×1920 مع الكام فوق. إلا بغيتي الفيديو كيفما هو، طفيه.</p>
+
+        <div class="cam-wrap" id="camWrap">
+          <span class="sub">فين الكام فالفود؟</span>
+          <div class="cam-grid" role="radiogroup" aria-label="موضع الكام">
+            <label class="cam">
+              <input type="radio" name="cam" value="top" checked>
+              <span class="art art-top" aria-hidden="true"><i class="a-cam"></i><i class="a-game"></i></span>
+              <span class="cam-t">فوق</span>
+            </label>
+            <label class="cam">
+              <input type="radio" name="cam" value="overlay">
+              <span class="art art-ov" aria-hidden="true"><i class="a-game"></i><i class="a-cam"></i></span>
+              <span class="cam-t">فوق اللعب</span>
+            </label>
+            <label class="cam">
+              <input type="radio" name="cam" value="none">
+              <span class="art art-no" aria-hidden="true"><i class="a-game"></i></span>
+              <span class="cam-t">بلا كام</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>الجودة</label>
+        <div class="seg" role="radiogroup" aria-label="الجودة">
+          <label><input type="radio" name="quality" value="480p" checked><span>480p</span></label>
+          <label><input type="radio" name="quality" value="720p"><span>720p</span></label>
+        </div>
+        <p class="hint">480p كتطلع أسرع. 720p أحسن فالصورة ولكن كتزيد فالوقت.</p>
+      </div>
+
+      <details class="adv">
+        <summary>إعدادات متقدمة</summary>
+        <div class="adv-body">
+          <div class="field tight">
+            <label for="camBox">موضع الكام فالفيديو الأصلي</label>
+            <input id="camBox" type="text" dir="ltr" spellcheck="false" value="0.80,0.02,0.19,0.25" placeholder="0.80,0.02,0.19,0.25">
+            <p class="hint">x,y,w,h كنسب. الافتراضي: كام صغيرة فوق اليمين. إلا كانت الكام مقلوبة، بدل هنا.</p>
+          </div>
+          <div class="field tight">
+            <label for="wm">النص فالحدود بين الكام واللعب</label>
+            <input id="wm" type="text" dir="ltr" spellcheck="false" placeholder="@اسمك">
+            <p class="hint">خليه خاوي وكيمشي <code dir="ltr" id="wmAuto">@channel</code> بوحدو.</p>
+          </div>
+        </div>
+      </details>
+
+      <button class="btn-primary" id="goBtn" type="submit">
+        <span>صايب الكليبات</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5l-7 7 7 7"/></svg>
+      </button>
+      <p class="under-btn">كيدوم تقريباً 10 دقايق. تقدر تسد الصفحة وترجع من نفس الرابط.</p>
+    </form>
+
+    <aside class="side">
+      <div class="phone" aria-hidden="true">
+        <div class="phone-screen" id="phoneScreen" data-cam="top">
+          <div class="pv-cam"><span></span></div>
+          <div class="pv-game"><span class="pv-bar"></span><span class="pv-bar b2"></span><span class="pv-bar b3"></span></div>
+          <div class="pv-wm" id="pvWm">@channel</div>
+          <div class="pv-ui"><i></i><i></i><i></i></div>
+        </div>
+        <div class="phone-label">1080 × 1920</div>
+      </div>
+      <ul class="facts">
+        <li><b>فابور</b> وبلا حساب. حط الرابط وصافي.</li>
+        <li><b>الريل واجد</b> لـTikTok وReels وShorts.</li>
+        <li><b>7 أيام</b> والكليبات كتبقى منزّلة عندك.</li>
+      </ul>
+    </aside>
+
+  </div>
+
+  <section class="card panel" id="progress" hidden aria-live="polite">
+    <div class="p-head">
+      <span class="pulse" id="pulse"></span>
+      <h2 id="pTitle">خدامين عليها…</h2>
+      <span class="elapsed" id="elapsed">0:00</span>
+    </div>
+    <ol class="steps" id="steps">
+      <li data-step="queued"><span class="s-dot"></span><span>فالطابور</span></li>
+      <li data-step="setup"><span class="s-dot"></span><span>كنجهزو الأدوات</span></li>
+      <li data-step="work"><span class="s-dot"></span><span>كنحللو ونقطعو</span></li>
+      <li data-step="publish"><span class="s-dot"></span><span>كنجهزو الملفات</span></li>
+    </ol>
+    <p class="p-note" id="pNote">أطول خطوة هي تحليل الصوت على طول الفود. متوسط الوقت 10 دقايق على فود 6 سوايع.</p>
+    <div class="p-links">
+      <a class="link" id="runLink" target="_blank" rel="noopener" hidden>شوف التقدم فـ GitHub</a>
+      <button class="link link-quiet" type="button" id="cancelBtn">بدل الفود</button>
+    </div>
+  </section>
+
+  <section class="results" id="results" hidden>
+    <div class="r-head">
+      <h2>الكليبات واجدين</h2>
+      <p id="rMeta"></p>
+    </div>
+    <div class="clips" id="clips"></div>
+    <div class="r-foot">
+      <button class="btn-ghost big" type="button" id="againBtn">فود آخر</button>
+    </div>
+  </section>
+
+  <section class="how">
+    <h2>كيفاش كتخدم</h2>
+    <ol>
+      <li><span>1</span><div><b>كنجيبو الفود</b><p>كنقرو مدة الفود والجودات ديالو من كِيك.</p></div></li>
+      <li><span>2</span><div><b>كنحللو</b><p>الصوت (الغوات والضحك) والشات (نقزات التفاعل) باش نلقاو أقوى اللحظات.</p></div></li>
+      <li><span>3</span><div><b>كنقطعو</b><p>كنقطعو غير اللحظات المختارة، وكنحوّلوهم لعمودي مع الكام فوق.</p></div></li>
+    </ol>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <span>كليب كِيك</span>
+  <a href="https://github.com/ayoubabdelhak/kick-clips" target="_blank" rel="noopener">الأداة على GitHub</a>
+</footer>
+
+<div class="sheet-back" id="sheetBack" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <h3 id="sheetTitle">التشغيل المباشر مازال ما تفعّلش</h3>
+    <p id="sheetText">الواجهة واجدة، ولكن باش نشغّلو الفيديو خاصنا السيرفر الصغير اللي كيشغل الطلب. حتى يتفعّل، تقدر تشغل من GitHub بجوج ضغطات.</p>
+    <div class="sheet-actions">
+      <a class="btn-primary" id="sheetGo" href="https://github.com/ayoubabdelhak/kick-clips/actions/workflows/clips.yml" target="_blank" rel="noopener">افتح GitHub</a>
+      <button class="btn-ghost" type="button" id="sheetClose">سد</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="assets/config.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

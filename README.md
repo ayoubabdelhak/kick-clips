@@ -21,6 +21,26 @@ The combined score is normalized (median / 95th-percentile) and the top peaks
 
 ---
 
+## The website (easiest way)
+
+**https://ayoubabdelhak.github.io/kick-clips/**
+
+Paste the VOD link, pick how many clips, the length, the quality and where the
+facecam sits, and press one button. No account, no terminal.
+
+- The page lives in `docs/` and is served by GitHub Pages from `main` /docs.
+- It starts the workflow through a small relay in `worker/` (a Cloudflare
+  Worker holding a repo-scoped token), because a static page cannot start a
+  GitHub run by itself. See `worker/README.md`.
+- The finished clips are published as a GitHub release tagged with the request
+  id, so each clip can be downloaded on its own. Releases older than 7 days are
+  deleted automatically by the workflow.
+
+If the relay is not configured, the page still validates the link and points
+you at the Actions page below.
+
+---
+
 ## Run it from your phone (GitHub Actions) — no computer needed
 
 1. Open the **Actions** tab of this repo.

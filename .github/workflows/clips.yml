@@ -1,8 +1,15 @@
 name: Make clips
 
+run-name: clips-${{ inputs.request_id || github.run_number }}
+
 on:
   workflow_dispatch:
     inputs:
+      request_id:
+        description: "ID داخلي كيجي من الموقع (خليه خاوي إلا شغلتي بيدك)"
+        required: false
+        default: ""
+        type: string
       vod_url:
         description: "Kick VOD link (https://kick.com/<channel>/videos/<id>)"
         required: true
@@ -48,9 +55,14 @@ on:
           - "720p"
           - "480p"
           - "360p"
+      watermark:
+        description: "Text on the seam between cam and gameplay (empty = @channel)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   clips:
@@ -90,11 +102,15 @@ jobs:
           CAM: ${{ inputs.cam }}
           CAM_BOX: ${{ inputs.cam_box }}
           QUALITY: ${{ inputs.quality }}
+          WATERMARK: ${{ inputs.watermark }}
         run: |
           set -euo pipefail
           ARGS=(--mode auto --top "$CLIPS" --clip-len "$CLIP_LEN" --quality "$QUALITY" --outdir highlights)
           if [ "$REEL" = "yes" ]; then
             ARGS+=(--reel --cam "$CAM" --cam-box "$CAM_BOX")
+            if [ -n "${WATERMARK:-}" ]; then
+              ARGS+=(--watermark "$WATERMARK")
+            fi
           fi
           echo "Running with: ${ARGS[*]}"
           python3 kick_tool.py "$VOD_URL" "${ARGS[@]}"
@@ -124,3 +140,38 @@ jobs:
             highlights/report.txt
           if-no-files-found: warn
           retention-days: 7
+
+      # الكليبات كيتحطو فـ release باش الموقع يقدر يعرضهم وكل واحد يتنزّل بوحدو،
+      # بلا ما يحتاج توكن. الـ tag فيه ID ديال الطلب، والـ release كتمسح بعد 7 أيام.
+      - name: Publish the clips
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQ: ${{ inputs.request_id }}
+          RUN_NO: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if ! ls highlights/*.mp4 >/dev/null 2>&1; then
+            echo "ما كاين حتى كليب، ما غاديش ننشر حتى حاجة."
+            exit 0
+          fi
+          if [ -n "${REQ:-}" ]; then TAG="clips-${REQ}"; else TAG="clips-run-${RUN_NO}"; fi
+          gh release delete "$TAG" --yes --cleanup-tag >/dev/null 2>&1 || true
+          FILES=(highlights/*.mp4)
+          [ -f highlights/report.json ] && FILES+=(highlights/report.json)
+          [ -f highlights/report.txt ] && FILES+=(highlights/report.txt)
+          gh release create "$TAG" "${FILES[@]}" \
+            --title "كليبات ${RUN_NO}" \
+            --notes "الكليبات كتبقى متاحة 7 أيام."
+
+      - name: Clean old releases
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release list --limit 100 --json tagName,createdAt \
+            | jq -r '.[] | select((.createdAt|fromdateiso8601) < (now - 604800)) | .tagName' \
+            | while read -r t; do
+                [ -n "$t" ] && gh release delete "$t" --yes --cleanup-tag >/dev/null 2>&1 || true
+              done
+          echo "تنقّاو الريلّيسات القديمة."

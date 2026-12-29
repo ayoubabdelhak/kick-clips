@@ -1,0 +1,18 @@
+name = "kick-clips-api"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+OWNER = "ayoubabdelhak"
+REPO = "kick-clips"
+WORKFLOW = "clips.yml"
+BRANCH = "main"
+RATE_LIMIT = "4"
+
+# حد الطلبات لكل IP كيحتاج KV. إلا حيدتيه، السيرفر كيخدم بلا حد.
+# [[kv_namespaces]]
+# binding = "RL"
+# id = "<KV_NAMESPACE_ID>"
+
+# السر كيتحط بهاد الأمر، ماشي هنا:
+#   npx wrangler secret put GITHUB_TOKEN
