@@ -14,6 +14,7 @@
     form: $("#form"),
     vod: $("#vod"),
     hint: $("#vodHint"),
+    ytNote: $("#ytNote"),
     paste: $("#pasteBtn"),
     reel: $("#reelToggle"),
     camWrap: $("#camWrap"),
@@ -45,7 +46,7 @@
   var LS_FORM = "kickclips.form.v1";
   var STEPS = ["queued", "setup", "work", "publish"];
 
-  var S = { id: null, startedAt: 0, tick: null, poll: null, payload: null, done: false };
+  var S = { id: null, startedAt: 0, tick: null, poll: null, payload: null, done: false, chatAvailable: false };
 
   /* ---------------- helpers ---------------- */
 
@@ -69,55 +70,95 @@
     return h > 0 ? h + ":" + pad2(m) + ":" + pad2(s) : m + ":" + pad2(s);
   }
 
-  function parseVod(raw) {
+  var YT_ID = /^[A-Za-z0-9_-]{11}$/;
+
+  function parseVideo(raw) {
     if (!raw) return null;
     var s = String(raw).trim();
+
+    // ---- Kick ----
     var m = s.match(/^(?:https?:\/\/)?(?:www\.)?kick\.com\/([A-Za-z0-9_.\-]{2,})\/videos\/([0-9a-fA-F\-]{8,})/i);
     if (!m) {
       // الرابط اللي كيكون فالبحبوحة فوق ملي كتشوف الفود: kick.com/<channel>?video=<id>
       m = s.match(/^(?:https?:\/\/)?(?:www\.)?kick\.com\/([A-Za-z0-9_.\-]{2,})\/?(?:[?#][^#]*?)?\bvideo=([0-9a-fA-F\-]{8,})/i);
     }
-    if (!m) return null;
-    return {
-      channel: m[1],
-      id: m[2],
-      url: "https://kick.com/" + m[1] + "/videos/" + m[2]
-    };
+    if (m) {
+      return {
+        platform: "kick",
+        channel: m[1],
+        id: m[2],
+        url: "https://kick.com/" + m[1] + "/videos/" + m[2]
+      };
+    }
+
+    // ---- YouTube ----
+    // watch?v=، shorts/، live/، embed/، youtu.be/ — وكنقبلو حتى رابط فيه &t= ولا &list=
+    var y = s.match(/(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
+    if (y && YT_ID.test(y[1])) {
+      return {
+        platform: "youtube",
+        channel: "",
+        id: y[1],
+        url: "https://www.youtube.com/watch?v=" + y[1]
+      };
+    }
+    return null;
   }
 
   /* ---------------- form + preview ---------------- */
 
   function checkVod(quiet) {
-    var v = parseVod(el.vod.value);
+    var v = parseVideo(el.vod.value);
     if (!el.vod.value.trim()) {
       el.hint.className = "hint";
-      el.hint.innerHTML = 'حل الفود فـ كِيك، وانسخ الرابط من فوق. كيبدا بـ <code dir="ltr">kick.com/</code>';
+      el.hint.innerHTML = 'حل الفود فـ كِيك ولا الفيديو فـ يوتيوب، وانسخ الرابط. مثلاً <code dir="ltr">kick.com/…</code> ولا <code dir="ltr">youtube.com/watch?v=…</code>';
+      syncPlatformUi(null);
       return null;
     }
     if (!v) {
       el.hint.className = "hint bad";
-      el.hint.textContent = "هاد الرابط ماشي ديال فود فـ كِيك. خاصو يكون بحال kick.com/اسم_القناة/videos/…";
+      el.hint.textContent = "هاد الرابط ماشي ديال فود فـ كِيك ولا فيديو فـ يوتيوب. خاصو يكون بحال kick.com/اسم_القناة/videos/… ولا youtube.com/watch?v=…";
+      syncPlatformUi(null);
       return null;
     }
     el.hint.className = "hint good";
-    el.hint.textContent = "رابط صحيح · القناة: " + v.channel;
+    el.hint.textContent = v.platform === "youtube"
+      ? "رابط يوتيوب صحيح · التحليل على الصوت بوحدو (ما كاينش شات)"
+      : "رابط صحيح · القناة: " + v.channel;
+    syncPlatformUi(v);
     syncPreview(v);
     return v;
   }
 
+  // يوتيوب: ما كاينش كام ولا شات، لهذا كنحيدو اختيار الكام وكنبينو ملاحظة.
+  var lastPlatform = null;
+  function syncPlatformUi(v) {
+    var yt = !!(v && v.platform === "youtube");
+    if (el.ytNote) el.ytNote.hidden = !yt;
+    if (yt) {
+      if (lastPlatform !== "youtube") setRadio("cam", "none");
+    } else if (v && v.platform === "kick" && lastPlatform === "youtube") {
+      if (radio("cam") === "none") setRadio("cam", "top");
+    }
+    lastPlatform = v ? v.platform : lastPlatform;
+    syncCam();
+  }
+
   function syncPreview(v) {
-    var ch = (v && v.channel) || parseVod(el.vod.value) && parseVod(el.vod.value).channel || "channel";
+    var pv = v || parseVideo(el.vod.value);
+    var ch = (pv && pv.channel) || "channel";
     var custom = el.wm.value.trim();
     var txt = custom || "@" + ch;
     el.pvWm.textContent = txt;
-    el.wmAuto.textContent = "@" + ch;
+    el.wmAuto.textContent = (pv && pv.platform === "youtube") ? "اسم القناة فـ يوتيوب" : "@" + ch;
   }
 
   function syncCam() {
     var cam = radio("cam") || "top";
     var on = el.reel.getAttribute("aria-checked") === "true";
-    el.camWrap.hidden = !on;
-    el.phone.setAttribute("data-cam", on ? cam : "none");
+    var yt = lastPlatform === "youtube";
+    el.camWrap.hidden = !on || yt;
+    el.phone.setAttribute("data-cam", (on && !yt) ? cam : "none");
   }
 
   el.reel.addEventListener("click", function () {
@@ -127,7 +168,7 @@
   });
 
   el.vod.addEventListener("input", function () { checkVod(true); saveForm(); });
-  el.wm.addEventListener("input", function () { syncPreview(parseVod(el.vod.value)); saveForm(); });
+  el.wm.addEventListener("input", function () { syncPreview(parseVideo(el.vod.value)); saveForm(); });
   el.camBox.addEventListener("input", saveForm);
 
   $$('input[name="cam"]').forEach(function (r) { r.addEventListener("change", syncCam); });
@@ -201,7 +242,7 @@
 
   el.form.addEventListener("submit", function (e) {
     e.preventDefault();
-    var v = parseVod(el.vod.value);
+    var v = parseVideo(el.vod.value);
     if (!v) {
       checkVod();
       el.vod.focus();
@@ -211,6 +252,7 @@
 
     var payload = {
       vod_url: v.url,
+      platform: v.platform,
       clips: Number(radio("clips") || 5),
       clip_len: Number(radio("len") || 60),
       reel: el.reel.getAttribute("aria-checked") === "true",
@@ -315,7 +357,11 @@
           el.pTitle.textContent = "ما كملاتش";
           setStep("work", false);
           $$("#steps li").forEach(function (li) { li.className = "done"; });
-          el.pNote.textContent = d.error || "وقع مشكل فالتشغيل. عاود جرّب، وإلا بقا نفس الشي شوف التقدم فـ GitHub.";
+          var failed = d.error || "وقع مشكل فالتشغيل. عاود جرّب، وإلا بقا نفس الشي شوف التقدم فـ GitHub.";
+          if (!d.error && S.payload && S.payload.platform === "youtube") {
+            failed += " (يوتيوب من بعد كيحجب سيرفرات GitHub بـ«confirm you\u2019re not a bot»؛ شوف التفاصيل فـ GitHub.)";
+          }
+          el.pNote.textContent = failed;
           if (!d.run_url) el.runLink.hidden = true;
           try { localStorage.removeItem(LS_REQ); } catch (e) {}
           return;
@@ -334,6 +380,7 @@
     var report = d.report || null;
     var files = (d.files || []).slice();
     var segs = (report && report.segments) ? report.segments.slice() : [];
+    S.chatAvailable = !!(report && report.chat_available);
 
     el.progress.hidden = true;
     el.results.hidden = false;
@@ -342,9 +389,11 @@
     var meta = [];
     if (segs.length) meta.push(segs.length + " كليبات");
     else if (files.length) meta.push(files.length + " ملف");
-    if (report && report.duration) meta.push("فود " + report.duration);
+    if (report && report.duration) meta.push("المدة " + report.duration);
     if (report && report.quality) meta.push(report.quality);
     if (report && report.reel) meta.push("ريل");
+    if (report && report.audio_only) meta.push("تحليل صوتي (بلا شات)");
+    else if (report && report.platform === "youtube") meta.push("يوتيوب");
     el.rMeta.textContent = meta.join(" · ");
 
     if (!segs.length && !files.length) {
@@ -366,7 +415,7 @@
     var extra = document.createElement("div");
     extra.className = "zipline";
     extra.innerHTML = '<span>الكليبات كتبقى متاحة 7 أيام من دابا. نزّلهم قبل.</span>' +
-      (report && report.source ? '<a class="link" href="' + esc(report.source) + '" target="_blank" rel="noopener">الفود الأصلي</a>' : "");
+      (report && report.source ? '<a class="link" href="' + esc(report.source) + '" target="_blank" rel="noopener">المصدر الأصلي</a>' : "");
     el.clips.appendChild(extra);
 
     window.scrollTo({ top: el.results.offsetTop - 20, behavior: "smooth" });
@@ -398,7 +447,7 @@
 
     var bits = [];
     if (typeof s.score === "number") bits.push("النقاط " + Math.round(s.score));
-    if (typeof s.chat_count === "number") bits.push(s.chat_count + " رسالة فالشات");
+    if (S.chatAvailable && typeof s.chat_count === "number") bits.push(s.chat_count + " رسالة فالشات");
     if (bits.length) {
       var m = document.createElement("div");
       m.className = "clip-meta";
@@ -516,6 +565,7 @@
 
   loadForm();
   syncCam();
-  syncPreview(parseVod(el.vod.value));
+  syncPreview(parseVideo(el.vod.value));
   resume();
 })();
+
