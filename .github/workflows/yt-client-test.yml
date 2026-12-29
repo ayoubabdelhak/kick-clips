@@ -1,0 +1,83 @@
+name: yt-client-test
+run-name: yt-test-${{ github.run_number }}
+on:
+  workflow_dispatch:
+    inputs:
+      clients:
+        description: "space separated yt-dlp player_client values (default = no extractor args)"
+        required: false
+        default: "default tv web_safari ios mweb android_vr web_embedded tv_embedded web android"
+      videos:
+        description: "space separated YouTube video ids"
+        required: false
+        default: "UXgDrxV48ig UxgDrxV48ig dQw4w9WgXcQ jNQXAC9IVRw"
+      extra:
+        description: "extra yt-dlp args (optional)"
+        required: false
+        default: ""
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install yt-dlp
+        run: |
+          python -m pip install -q -U yt-dlp
+          python -m yt_dlp --version
+      - name: Try player clients
+        env:
+          CLIENTS: ${{ inputs.clients }}
+          VIDEOS: ${{ inputs.videos }}
+          EXTRA: ${{ inputs.extra }}
+        run: |
+          set +e
+          OUT=yt-test-results.txt
+          {
+            echo "# run $GITHUB_RUN_NUMBER at $(date -u +%FT%TZ)"
+            echo "yt-dlp: $(python -m yt_dlp --version)"
+            echo "ip: $(curl -s --max-time 10 https://api.ipify.org)"
+            echo "clients: $CLIENTS"
+            echo "videos: $VIDEOS"
+            echo "extra: $EXTRA"
+            echo
+          } > "$OUT"
+          for V in $VIDEOS; do
+            for CL in $CLIENTS; do
+              A=(--simulate --no-warnings --no-playlist --socket-timeout 20)
+              if [ "$CL" != "default" ]; then
+                A+=(--extractor-args "youtube:player_client=$CL")
+              fi
+              if [ -n "$EXTRA" ]; then
+                A+=($EXTRA)
+              fi
+              L=$(timeout 150 python -m yt_dlp "${A[@]}" "https://www.youtube.com/watch?v=$V" 2>&1)
+              RC=$?
+              E=$(printf '%s\n' "$L" | grep -m1 -iE 'ERROR|confirm|Sign in|not a bot|unavailable|Private' | tr -d '\r' | head -c 250)
+              echo "$V | $CL | rc=$RC | ${E:-OK}" >> "$OUT"
+            done
+          done
+          echo "" >> "$OUT"
+          echo "## retry: default client, first video, 3x" >> "$OUT"
+          FIRST=$(echo "$VIDEOS" | awk '{print $1}')
+          for i in 1 2 3; do
+            L=$(timeout 150 python -m yt_dlp --simulate --no-warnings --no-playlist --socket-timeout 20 "https://www.youtube.com/watch?v=$FIRST" 2>&1)
+            RC=$?
+            E=$(printf '%s\n' "$L" | grep -m1 -iE 'ERROR|confirm|Sign in|not a bot|unavailable' | tr -d '\r' | head -c 250)
+            echo "$FIRST | default try$i | rc=$RC | ${E:-OK}" >> "$OUT"
+          done
+          echo "--- results ---"
+          cat "$OUT"
+      - name: Publish results to the yt-test-results branch
+        if: always()
+        run: |
+          git config user.name "kick-clips-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -f yt-test-results.txt
+          git commit -m "yt client test results run $GITHUB_RUN_NUMBER"
+          git push --force origin HEAD:refs/heads/yt-test-results
