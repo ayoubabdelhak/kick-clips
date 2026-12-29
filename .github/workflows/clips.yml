@@ -11,7 +11,7 @@ on:
         default: ""
         type: string
       vod_url:
-        description: "Kick VOD link (https://kick.com/<channel>/videos/<id>)"
+        description: "Kick VOD link or YouTube link (kick.com/<channel>/videos/<id> أو youtube.com/watch?v=<id>)"
         required: true
         type: string
       clips:
@@ -93,6 +93,18 @@ jobs:
           ffmpeg -version | head -n 1
           python -m yt_dlp --version
 
+      # كيقول واش الرابط ديال كِيك ولا يوتيوب (غير للتقرير، الأداة كتعرف براسها).
+      - name: Detect the platform
+        id: platform
+        env:
+          VOD_URL: ${{ inputs.vod_url }}
+        run: |
+          case "$VOD_URL" in
+            *kick.com*) echo "platform=kick" >> "$GITHUB_OUTPUT" ;;
+            *youtu*)    echo "platform=youtube" >> "$GITHUB_OUTPUT" ;;
+            *)          echo "platform=other" >> "$GITHUB_OUTPUT" ;;
+          esac
+
       - name: Make the clips
         env:
           VOD_URL: ${{ inputs.vod_url }}
@@ -103,6 +115,8 @@ jobs:
           CAM_BOX: ${{ inputs.cam_box }}
           QUALITY: ${{ inputs.quality }}
           WATERMARK: ${{ inputs.watermark }}
+          PLATFORM: ${{ steps.platform.outputs.platform }}
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
         run: |
           set -euo pipefail
           ARGS=(--mode auto --top "$CLIPS" --clip-len "$CLIP_LEN" --quality "$QUALITY" --outdir highlights)
@@ -112,8 +126,22 @@ jobs:
               ARGS+=(--watermark "$WATERMARK")
             fi
           fi
+          # يوتيوب كيحجب سيرفرات GitHub بـ"confirm you're not a bot".
+          # إلا كان secret سميتو YT_COOKIES عامر بملف كوكيز Netscape، كنستعملوه.
+          if [ -n "${YT_COOKIES:-}" ]; then
+            printf '%s' "$YT_COOKIES" > cookies.txt
+            ARGS+=(--cookies-file cookies.txt)
+            echo "YouTube cookies: loaded from the YT_COOKIES secret"
+          else
+            echo "YouTube cookies: not set (the YT_COOKIES secret is empty)"
+          fi
+          if [ "$PLATFORM" = "kick" ]; then
+            echo "Platform: Kick (chat + audio analysis)"
+          else
+            echo "Platform: $PLATFORM (audio-only analysis, no chat)"
+          fi
           echo "Running with: ${ARGS[*]}"
-          python3 kick_tool.py "$VOD_URL" "${ARGS[@]}"
+          python3 kick_tool.py "$VOD_URL" "${ARGS[@]}" 2>&1 | tee tool.log
 
       - name: Put the report in the run summary
         if: always()
@@ -128,6 +156,14 @@ jobs:
           else
             echo 'No report.txt was produced. Check the "Make the clips" step log.' >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ -f tool.log ] && [ ! -f highlights/report.txt ]; then
+            {
+              echo '## Last lines of the tool log'
+              echo '```'
+              tail -n 30 tool.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload the clips and the report
         if: always()
@@ -138,6 +174,7 @@ jobs:
             highlights/*.mp4
             highlights/report.json
             highlights/report.txt
+            tool.log
           if-no-files-found: warn
           retention-days: 7
 
@@ -163,6 +200,28 @@ jobs:
           gh release create "$TAG" "${FILES[@]}" \
             --title "كليبات ${RUN_NO}" \
             --notes "الكليبات كتبقى متاحة 7 أيام."
+
+      # إلا فشل التشغيل، كننشرو السبب فـ error.txt باش الموقع يبينو للمستخدم
+      # (مثلا: يوتيوب حجب السيرفر وطلب "confirm you're not a bot").
+      - name: Publish the reason if the run failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REQ: ${{ inputs.request_id }}
+          RUN_NO: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [ -n "${REQ:-}" ]; then TAG="clips-${REQ}"; else TAG="clips-run-${RUN_NO}"; fi
+          mkdir -p highlights
+          {
+            echo "التشغيل توقف فـ $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            tail -n 40 tool.log 2>/dev/null || echo "ما كاينش tool.log"
+          } > highlights/error.txt
+          gh release delete "$TAG" --yes --cleanup-tag >/dev/null 2>&1 || true
+          gh release create "$TAG" highlights/error.txt \
+            --title "التشغيل ما كملش ${RUN_NO}" \
+            --notes "السبب فـ error.txt" || true
 
       - name: Clean old releases
         if: always()
