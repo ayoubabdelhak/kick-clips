@@ -154,7 +154,10 @@ async function findRun(env, id) {
   if (!r.ok) return { error: "github " + r.status };
   const data = await r.json();
   const runs = data.workflow_runs || [];
-  const run = runs.find((x) => (x.display_title || "") === id || (x.name || "") === id);
+  const run = runs.find((x) => {
+    const t = String(x.display_title || "");
+    return t === id || t === "clips-" + id || t.endsWith(id) || (x.name || "") === id;
+  });
   return { run: run || null };
 }
 
