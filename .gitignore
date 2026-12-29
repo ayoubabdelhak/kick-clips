@@ -1,0 +1,9 @@
+# ffmpeg binaries downloaded by install_tools.sh
+tools/
+
+# tool output
+highlights/
+
+# python
+__pycache__/
+*.pyc

@@ -1,0 +1,126 @@
+name: Make clips
+
+on:
+  workflow_dispatch:
+    inputs:
+      vod_url:
+        description: "Kick VOD link (https://kick.com/<channel>/videos/<id>)"
+        required: true
+        type: string
+      clips:
+        description: "How many clips"
+        required: false
+        default: "5"
+        type: string
+      clip_len:
+        description: "Clip length in seconds"
+        required: false
+        default: "60"
+        type: string
+      reel:
+        description: "Vertical 9:16 reels (TikTok / Reels / Shorts)?"
+        required: false
+        default: "yes"
+        type: choice
+        options:
+          - "yes"
+          - "no"
+      cam:
+        description: "Facecam layout in reel mode (top = cam on top, overlay = small cam over the game, none = no cam crop)"
+        required: false
+        default: "top"
+        type: choice
+        options:
+          - "top"
+          - "overlay"
+          - "none"
+      cam_box:
+        description: "Facecam box in the source frame: x,y,w,h as fractions. Default is a small cam in the top-right corner."
+        required: false
+        default: "0.80,0.02,0.19,0.25"
+        type: string
+      quality:
+        description: "Quality to cut from"
+        required: false
+        default: "720p"
+        type: choice
+        options:
+          - "720p"
+          - "480p"
+          - "360p"
+
+permissions:
+  contents: read
+
+jobs:
+  clips:
+    name: Find highlights and cut clips
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+
+      - name: Install yt-dlp
+        run: |
+          python -m pip install --upgrade pip -q
+          python -m pip install -q -r requirements.txt
+
+      - name: Check ffmpeg and yt-dlp
+        run: |
+          ffmpeg -version | head -n 1
+          python -m yt_dlp --version
+
+      - name: Make the clips
+        env:
+          VOD_URL: ${{ inputs.vod_url }}
+          CLIPS: ${{ inputs.clips }}
+          CLIP_LEN: ${{ inputs.clip_len }}
+          REEL: ${{ inputs.reel }}
+          CAM: ${{ inputs.cam }}
+          CAM_BOX: ${{ inputs.cam_box }}
+          QUALITY: ${{ inputs.quality }}
+        run: |
+          set -euo pipefail
+          ARGS=(--mode auto --top "$CLIPS" --clip-len "$CLIP_LEN" --quality "$QUALITY" --outdir highlights)
+          if [ "$REEL" = "yes" ]; then
+            ARGS+=(--reel --cam "$CAM" --cam-box "$CAM_BOX")
+          fi
+          echo "Running with: ${ARGS[*]}"
+          python3 kick_tool.py "$VOD_URL" "${ARGS[@]}"
+
+      - name: Put the report in the run summary
+        if: always()
+        run: |
+          if [ -f highlights/report.txt ]; then
+            {
+              echo '## Highlights report'
+              echo '```'
+              cat highlights/report.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No report.txt was produced. Check the "Make the clips" step log.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the clips and the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kick-clips-${{ github.run_number }}
+          path: |
+            highlights/*.mp4
+            highlights/report.json
+            highlights/report.txt
+          if-no-files-found: warn
+          retention-days: 7
