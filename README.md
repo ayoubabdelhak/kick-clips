@@ -1,8 +1,14 @@
-# Kick VOD Highlights Extractor
+# Kick VOD & YouTube Highlights Extractor
 
 A small Python CLI tool that finds the most exciting moments in a finished
-Kick stream (VOD) and cuts them into ready-to-post clips — **without
-downloading the whole video first**.
+Kick stream (VOD) **or a YouTube video** and cuts them into ready-to-post
+clips.
+
+On Kick it reads the chat replay and the audio, and cuts the clips straight
+from the HLS manifest — **without downloading the whole video first**. On
+YouTube (and any other `yt-dlp` site) there is no chat to read, so the moments
+come from the audio alone, and the source video is downloaded once and cut
+locally.
 
 It combines two signals to score every second of the stream:
 
@@ -25,8 +31,15 @@ The combined score is normalized (median / 95th-percentile) and the top peaks
 
 **https://ayoubabdelhak.github.io/kick-clips/**
 
-Paste the VOD link, pick how many clips, the length, the quality and where the
-facecam sits, and press one button. No account, no terminal.
+Paste a Kick VOD link **or a YouTube link**, pick how many clips, the length,
+the quality and where the facecam sits, and press one button. No account, no
+terminal.
+
+- **Kick** — chat hype + audio energy, clips cut from the stream manifest.
+- **YouTube** — audio energy only (there is no chat), full source downloaded
+  once and cut locally, reels made with no cam crop. YouTube sometimes blocks
+  GitHub's servers with *"confirm you're not a bot"*; see
+  [YouTube from GitHub Actions](#youtube-from-github-actions) for the fix.
 
 - The page lives in `docs/` and is served by GitHub Pages from `main` /docs.
 - It starts the workflow through a small relay in `worker/` (a Cloudflare
@@ -55,7 +68,7 @@ What you can set when you start a run:
 
 | Input | Default | What it does |
 | --- | --- | --- |
-| `vod_url` | — (required) | The Kick VOD link, `https://kick.com/<channel>/videos/<id>` |
+| `vod_url` | — (required) | A Kick VOD link (`https://kick.com/<channel>/videos/<id>`) or a YouTube link (`https://www.youtube.com/watch?v=<id>`) |
 | `clips` | `5` | How many clips to cut |
 | `clip_len` | `60` | Length of each clip in seconds |
 | `reel` | `yes` | Make vertical 1080x1920 clips for TikTok / Reels / Shorts |
@@ -71,6 +84,29 @@ looks wrong.
 
 Artifacts are kept for 7 days and a single run can take up to ~90 minutes on a
 long VOD.
+
+### YouTube from GitHub Actions
+
+YouTube treats GitHub's runners as suspicious and often answers with
+**"Sign in to confirm you're not a bot"**. When that happens the run stops
+before any clip is cut, and the reason is written to `error.txt` in the
+release (and shown on the site).
+
+Two ways around it:
+
+1. **Cookies (works on GitHub Actions).** Export your YouTube cookies as a
+   Netscape `cookies.txt` while signed in, then add a repository secret named
+   `YT_COOKIES` with that file's content (Settings → Secrets and variables →
+   Actions → New repository secret). The workflow writes it to `cookies.txt`
+   and passes `--cookies-file` to the tool. Use a throwaway account if you
+   care about the account: cookies used from a server IP can get flagged.
+2. **Run it on your own machine** instead of Actions, where YouTube knows your
+   IP:
+   `python3 kick_tool.py "URL" --cookies-from-browser chrome`.
+
+Some videos work from Actions without cookies, some don't — it depends on the
+video and on the runner's IP that day. A run that fails for this reason is not
+a bug in the tool.
 
 ---
 
@@ -179,6 +215,8 @@ Reel clips are saved with a `_reel` suffix
 | `--cam` | `top` | Facecam layout in reel mode: `top`, `overlay`, or `none` |
 | `--cam-box` | `0.80,0.02,0.19,0.25` | Facecam position in the source frame (`x,y,w,h` fractions) |
 | `--watermark` | `@<channel>` | Text drawn at the cam/gameplay seam in reel mode |
+| `--cookies-from-browser` | — | Pass cookies from a local browser to `yt-dlp` (e.g. `chrome`) |
+| `--cookies-file` | — | Pass a Netscape `cookies.txt` to `yt-dlp` (used by the workflow) |
 
 ## Output
 
@@ -192,7 +230,9 @@ highlights/
 ```
 
 Each clip is named by its rank and start time, and the report includes a
-direct Kick link (`?t=<seconds>`) to every peak moment.
+direct link (`?t=<seconds>` on Kick, `&t=<seconds>` on YouTube) to every peak
+moment. `report.json` also carries `platform` (`kick` / `youtube` /
+`generic`), `chat_available` and `audio_only`.
 
 ## How it works
 
@@ -206,9 +246,11 @@ direct Kick link (`?t=<seconds>`) to every peak moment.
 4. **Scoring & peak picking** — both signals are smoothed, clamped and
    normalized, merged with the configured weights, and peaks are selected
    greedily with a minimum-gap constraint.
-5. **Cutting** — `yt-dlp --download-sections` downloads only the needed
-   ranges from Kick's HLS manifest, so a 3-minute highlight from a 3-hour VOD
-   only downloads ~3 minutes.
+5. **Cutting** — on Kick, `yt-dlp --download-sections` downloads only the
+   needed ranges from the HLS manifest, so a 3-minute highlight from a 3-hour
+   VOD only downloads ~3 minutes. On YouTube and other sites the source is
+   downloaded once at the chosen quality, the clips are cut locally with
+   `ffmpeg`, and the temporary source file is deleted.
 
 ## Notes & limitations
 
@@ -242,3 +284,4 @@ direct Kick link (`?t=<seconds>`) to every peak moment.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+

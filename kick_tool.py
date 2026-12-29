@@ -32,24 +32,20 @@ def find_ffmpeg():
     return "ffmpeg"
 
 FFMPEG = find_ffmpeg()
-
-def ffmpeg_location_args():
-    """--ffmpeg-location for yt-dlp.
-
-    Only point yt-dlp at a folder that really holds ffmpeg. Before, this was
-    always ./tools, which does not exist when ffmpeg is installed system-wide
-    (apt, brew, or a GitHub runner), and yt-dlp then aborts with
-    "ffmpeg is not installed".
-    """
-    if os.path.isdir(TOOLS):
-        return ["--ffmpeg-location", TOOLS]
-    if os.path.isabs(FFMPEG):
-        folder = os.path.dirname(FFMPEG)
-        if os.path.isdir(folder):
-            return ["--ffmpeg-location", folder]
-    return []
+EXTRA_YT_ARGS = []  # مثلا --cookies-from-browser chrome (لـ YouTube)
 
 def log(*a): print(*a, flush=True)
+
+BOT_CHECK_MARKERS = ("confirm you're not a bot", "confirm you\u2019re not a bot", "sign in to confirm")
+
+def bot_check_error(stderr):
+    """يوتيوب كيحجب سيرفرات GitHub: نرجعو رسالة واضحة عوض stack trace."""
+    low = (stderr or "").lower()
+    if any(m in low for m in BOT_CHECK_MARKERS):
+        return ("YouTube طلب «confirm you're not a bot» — السيرفر اللي كيخدم عليه هاد التشغيل محجوب من يوتيوب.\n"
+                "الحل: زيد كوكيز يوتيوب فـ secret سميتو YT_COOKIES فـ إعدادات الريبو (شوف README)،\n"
+                "ولا شغل الأداة من جهازك: python3 kick_tool.py \"URL\" --cookies-from-browser chrome")
+    return None
 
 def fmt_time(sec):
     sec = int(round(sec))
@@ -70,10 +66,11 @@ def parse_ts(s):
 
 # ---------- yt-dlp helpers ----------
 def get_info(url):
-    cmd = [sys.executable, "-m", "yt_dlp", "--no-warnings", "--dump-json", url]
+    cmd = yt_base() + ["--no-warnings", "--dump-json", url]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
-        raise RuntimeError("yt-dlp فشل:\n" + (r.stderr or "")[-2000:])
+        bot = bot_check_error(r.stderr)
+        raise RuntimeError((bot + "\n\n" if bot else "") + "yt-dlp فشل:\n" + (r.stderr or "")[-2000:])
     lines = [l for l in r.stdout.strip().splitlines() if l.strip()]
     return json.loads(lines[0])
 
@@ -95,10 +92,56 @@ def quality_selector(q):
     q = str(q).replace("p", "")
     return q + "p"  # Kick عندو format_ids بحال 720p/480p/360p
 
+def yt_base():
+    """أمر yt-dlp الأساسي، مع --ffmpeg-location غير إلا كان ffmpeg المحلي كاين"""
+    base=[sys.executable,"-m","yt_dlp"]
+    if os.path.isfile(os.path.join(TOOLS,"ffmpeg")):
+        base+=["--ffmpeg-location",TOOLS]
+    base+=EXTRA_YT_ARGS
+    return base
+
+def selector_for(url, quality, info=None):
+    """Kick عندو format_ids بحال 720p؛ YouTube/المواقع الأخرى خاصهم height selector"""
+    domain = ((info or {}).get("webpage_url_domain") or "") + " " + (url or "")
+    if "kick.com" in domain:
+        return quality_selector(quality)
+    h = str(quality).replace("p", "")
+    # YouTube/المواقع الأخرى ما عندهمش فورمات muxed (صوت+صورة فملف واحد)،
+    # لهذا selector بحال "best[height<=480]" كيرجع خاوي وyt-dlp كيقول "Requested format is not available".
+    # bv*+ba كياخد أحسن فيديو (واخا يكون video-only) + أحسن أوديو وكيدمجهم.
+    return f"bv*[height<={h}]+ba/b[height<={h}]/bv*+ba/b"
+
+def pick_audio_source(info):
+    """أحسن مصدر للصوت: فورمات فيه الصوت+الصورة (muxed) أولا، ولا أوديو بوحدو"""
+    fmts = info.get("formats") or []
+    muxed = [f for f in fmts if f.get("url") and f.get("acodec") not in (None, "none")
+             and f.get("vcodec") not in (None, "none") and (f.get("height") or 999) <= 360]
+    if muxed:
+        return max(muxed, key=lambda f: (f.get("height") or 0, f.get("tbr") or 0)).get("url")
+    aud = [f for f in fmts if f.get("url") and f.get("vcodec") in (None, "none")
+           and f.get("acodec") not in (None, "none")]
+    if aud:
+        return max(aud, key=lambda f: f.get("abr") or f.get("tbr") or 0).get("url")
+    _, direct = pick_format(info, 360)
+    return direct
+
+def download_source_file(url, quality, out_path, info=None):
+    """تنزيل الفيديو كامل مرة وحدة (ضروري لـ YouTube باش نقطعو منو المحليا)"""
+    sel = selector_for(url, quality, info)
+    r = None
+    for attempt_sel in (sel, "best"):
+        cmd = yt_base() + ["-f", attempt_sel, "--merge-output-format", "mp4",
+                           "--no-warnings", "-o", out_path, url]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode == 0 and os.path.exists(out_path):
+            return out_path
+    err = ((r.stderr if r else "") or "")
+    bot = bot_check_error(err)
+    raise RuntimeError((bot + "\n\n" if bot else "") + "download source فشل:\n" + err[-1500:])
+
 def cut_url(url, start, end, quality, out_path):
     sel = quality_selector(quality)
-    cmd = [sys.executable, "-m", "yt_dlp", "-f", sel,
-           *ffmpeg_location_args(),
+    cmd = yt_base() + ["-f", sel,
            "--download-sections", f"*{fmt_time(start)}-{fmt_time(end)}",
            "--no-warnings", "-o", out_path, url]
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -118,9 +161,9 @@ def cut_local(path, start, end, out_path):
 
 def download_full(url, quality, outdir):
     os.makedirs(outdir, exist_ok=True)
-    sel = quality_selector(quality)
+    sel = selector_for(url, quality)
     out = os.path.join(outdir, "%(title).80s [%(id)s].%(ext)s")
-    cmd = [sys.executable, "-m", "yt_dlp", "-f", sel, *ffmpeg_location_args(), "--merge-output-format", "mp4",
+    cmd = yt_base() + ["-f", sel, "--merge-output-format", "mp4",
            "--no-warnings", "-o", out, url]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
@@ -384,24 +427,33 @@ def main():
     ap.add_argument("--outdir", default="highlights")
     ap.add_argument("--report-only", action="store_true", help="غير التقرير، بلا ما تقطع")
     ap.add_argument("--download-full", action="store_true", help="نزّل الفيديو كامل")
+    ap.add_argument("--cookies-from-browser", default=None, help="مثال chrome/firefox — إلا طلب YouTube تسجيل الدخول")
+    ap.add_argument("--cookies-file", default=None, help="ملف كوكيز Netscape (لـ YouTube من سيرفر محجوب)")
     ap.add_argument("--reel", action="store_true", help="حوّل الكليبات لـ 1080x1920 عمودي (TikTok/Reels) مع الكام الفوق")
     ap.add_argument("--cam", choices=["top", "overlay", "none"], default="top", help="موضع الكام فالريل (افتراضي top)")
     ap.add_argument("--cam-box", default="0.80,0.02,0.19,0.25", help="موضع الكام فالفيديو الأصلي x,y,w,h كنسب (افتراضي فوق-يمين)")
     ap.add_argument("--watermark", default=None, help="النص فالحدود بين الكام واللعب (افتراضي @الستريمر)")
     args = ap.parse_args()
+    if args.cookies_from_browser:
+        EXTRA_YT_ARGS.extend(["--cookies-from-browser", args.cookies_from_browser])
+    if args.cookies_file:
+        EXTRA_YT_ARGS.extend(["--cookies", args.cookies_file])
 
     is_url = args.source.lower().startswith("http")
     pre = args.pre if args.pre is not None else args.clip_len // 3
     post = args.post if args.post is not None else args.clip_len - pre
 
-    info = None; duration = None; title = "video"; start_epoch = None; channel_id = None
+    info = None; duration = None; title = "video"; start_epoch = None; channel_id = None; is_kick = False
     if is_url:
-        log("== كنجيب معلومات الفيديو من Kick (yt-dlp) ==")
+        log("== كنجيب معلومات الفيديو (yt-dlp) ==")
         info = get_info(args.source)
         title = info.get("title") or "kick_vod"
         duration = int(info.get("duration") or 0)
         start_epoch = info.get("timestamp")
         channel_id = info.get("channel_id")
+        is_kick = "kick.com" in ((info.get("webpage_url_domain") or "") + " " + (info.get("webpage_url") or "") + " " + args.source)
+        _where = ((info.get("webpage_url_domain") or "") + " " + (info.get("webpage_url") or "") + " " + args.source).lower()
+        platform = "kick" if is_kick else ("youtube" if ("youtu.be" in _where or "youtube" in _where) else "generic")
         log(f"العنوان : {title}")
         log(f"القناة  : {info.get('channel')}  |  المدة: {fmt_time(duration)}  |  لايف؟ {info.get('is_live')}")
         log(f"البداية : {datetime.fromtimestamp(start_epoch, timezone.utc).isoformat() if start_epoch else '?'} (UTC)")
@@ -434,14 +486,15 @@ def main():
         segments = parse_manual(args.timestamps, duration, args.clip_len)
     else:
         want_audio = args.mode in ("auto", "audio")
-        want_chat = args.mode in ("auto", "chat") and is_url and channel_id and start_epoch
+        want_chat = args.mode in ("auto", "chat") and is_url and is_kick and channel_id and str(channel_id).isdigit() and start_epoch
+        if is_url and not want_chat and args.mode == "auto":
+            log("  ما كاينش شات فهاد الموقع — التحليل على الصوت بوحدو")
         # --- audio ---
         audio_scores = None
         if want_audio:
             log("== تحليل الصوت (RMS كل ثانية) ==")
             if is_url:
-                _, direct = pick_format(info, 360)
-                src = direct
+                src = pick_audio_source(info)
             else:
                 src = args.source
             audio_dbs = analyze_audio_db(src)
@@ -478,6 +531,12 @@ def main():
         else:
             log("ما كاين حتى مصدر نقاط!"); sys.exit(1)
         combined = combined[:duration]
+        if not is_kick and duration and args.top > 1:
+            # فيديو قصير (YouTube): نخففو المسافة بين اللحظات باش يطلعو الكليبات المطلوبة.
+            auto_gap = max(20, int(duration) // (args.top + 1))
+            if auto_gap < args.min_gap:
+                log(f"  فيديو قصير: نقصنا المسافة بين اللحظات من {args.min_gap}s لـ{auto_gap}s")
+                args.min_gap = auto_gap
         segments = pick_peaks(combined, duration, args.top, pre, post, args.min_gap,
                               args.skip_intro, 10)
 
@@ -492,13 +551,16 @@ def main():
         s["chat_count"] = len(in_clip)
         s["sample_chat"] = [f"{u}: {c}" for _, u, c in in_clip[:3]]
         s["range"] = f"{fmt_time(lo)} - {fmt_time(hi)}"
-        s["link"] = (f"{args.source}?t={s['peak']}" if is_url else args.source)
+        _sep = "&" if "?" in args.source else "?"
+        s["link"] = (f"{args.source}{_sep}t={s['peak']}" if is_url else args.source)
 
     # --- report ---
     report = {
         "title": title, "source": args.source, "duration_sec": duration,
         "duration": fmt_time(duration), "mode": args.mode, "quality": args.quality,
-        "chat_messages_total": len(chat_msgs), "reel": args.reel, "cam": (args.cam if args.reel else None), "segments": segments,
+        "chat_messages_total": len(chat_msgs), "platform": platform,
+        "chat_available": bool(is_kick and chat_msgs), "audio_only": (not chat_msgs),
+        "reel": args.reel, "cam": (args.cam if args.reel else None), "segments": segments,
     }
     with open(os.path.join(args.outdir, "report.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
@@ -509,10 +571,11 @@ def main():
         lines.append(f"#{s['rank']}  {s['range']}  (اللحظة القوية: {fmt_time(s['peak'])})")
         if s.get("score") is not None: lines.append(f"    النقاط: {s['score']}")
         if s.get("avg_db") is not None: lines.append(f"    الصوت: متوسط {s['avg_db']}dB | أقصى {s.get('peak_db')}dB")
-        lines.append(f"    الشات فهاد المقطع: {s['chat_count']} مساج")
+        if is_kick:
+            lines.append(f"    الشات فهاد المقطع: {s['chat_count']} مساج")
         for m in s.get("sample_chat", []):
             lines.append(f"      💬 {m[:90]}")
-        if is_url: lines.append(f"    Kick: {s['link']}")
+        if is_url: lines.append(f"    {'Kick' if is_kick else 'المصدر'}: {s['link']}")
         lines.append("")
     report_txt = os.path.join(args.outdir, "report.txt")
     with open(report_txt, "w", encoding="utf-8") as f:
@@ -529,6 +592,12 @@ def main():
     if args.reel and watermark is None:
         slug = ((info or {}).get("uploader_id") or (info or {}).get("channel") or "")
         watermark = f"@{slug}" if slug else ""
+    source_file = None
+    if is_url and not is_kick:
+        source_file = os.path.join(args.outdir, ".source_full.mp4")
+        log("== كنجيب الفيديو المصدر كامل مرة وحدة باش نقطع منو (YouTube/مواقع أخرى) ==")
+        download_source_file(args.source, args.quality, source_file, info)
+        log(f"  المصدر جاهز: {os.path.getsize(source_file)//(1024*1024)}MB")
     for s in segments:
         out = os.path.join(args.outdir, f"highlight_{s['rank']:02d}_{fmt_short(s['start'])}_{args.quality}.mp4")
         stem, ext = os.path.splitext(out)
@@ -537,8 +606,10 @@ def main():
             out = stem + "_reel" + ext
             raw = stem + ".raw" + ext
         log(f"  #{s['rank']} {s['range']} -> {os.path.basename(out)}")
-        if is_url:
+        if is_url and is_kick:
             cut_url(args.source, s["start"], s["end"], args.quality, raw)
+        elif is_url:
+            cut_local(source_file, s["start"], s["end"], raw)
         else:
             cut_local(args.source, s["start"], s["end"], raw)
         if args.reel:
@@ -546,6 +617,9 @@ def main():
             convert_to_reel(raw, out, args.cam, args.cam_box, watermark or "")
             os.remove(raw)
         s["file"] = out
+    if source_file and os.path.exists(source_file):
+        os.remove(source_file)
+        log("  (تم حذف ملف المصدر المؤقت)")
     with open(os.path.join(args.outdir, "report.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
     log(f"\n✅ سالينا! الكليبات فـ {args.outdir}/ والتقرير فـ {report_txt}")
