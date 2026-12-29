@@ -38,6 +38,8 @@ function json(body, status, extra) {
 
 const VOD_RE = /^https?:\/\/(?:www\.)?kick\.com\/([A-Za-z0-9_.-]{2,})\/videos\/([0-9a-fA-F-]{8,})\/?$/;
 const VOD_Q_RE = /^https?:\/\/(?:www\.)?kick\.com\/([A-Za-z0-9_.-]{2,})\/?(?:[?#][^#]*?)?\bvideo=([0-9a-fA-F-]{8,})/i;
+// YouTube: watch?v=، shorts/، live/، embed/، youtu.be/
+const YT_RE = /^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?#&].*)?$/i;
 const KICK_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
 function cleanVod(u) {
@@ -45,7 +47,18 @@ function cleanVod(u) {
   const s = u.trim();
   const m = s.match(VOD_RE) || s.match(VOD_Q_RE);
   if (!m) return null;
-  return { url: "https://kick.com/" + m[1] + "/videos/" + m[2], channel: m[1], id: m[2] };
+  return { platform: "kick", url: "https://kick.com/" + m[1] + "/videos/" + m[2], channel: m[1], id: m[2] };
+}
+
+function cleanYouTube(u) {
+  if (typeof u !== "string") return null;
+  const m = u.trim().match(YT_RE);
+  if (!m) return null;
+  return { platform: "youtube", url: "https://www.youtube.com/watch?v=" + m[1], channel: "", id: m[1] };
+}
+
+function cleanVideo(u) {
+  return cleanVod(u) || cleanYouTube(u);
 }
 
 // كيتحقق واش الفود مازال كاين فـ كِيك (كِيك كيحيد الفودات القديمة).
@@ -184,6 +197,29 @@ async function findRun(env, id) {
   return { run: run || null };
 }
 
+// كيقرا error.txt من الـrelease اللي كتكتبو الوركفلو ملي كيفشل،
+// باش الموقع يبين السبب الحقيقي (مثلا حجب يوتيوب لسيرفرات GitHub).
+async function failureReason(env, tag) {
+  try {
+    const rr = await gh(env, `/repos/${env.OWNER}/${env.REPO}/releases/tags/${tag}`);
+    if (!rr.ok) return "";
+    const rel = await rr.json();
+    const asset = (rel.assets || []).find((a) => /error\.txt$/i.test(a.name || ""));
+    if (!asset) return "";
+    const tr = await fetch(asset.browser_download_url, { headers: { "user-agent": "kick-clips-relay" } });
+    if (!tr.ok) return "";
+    const txt = await tr.text();
+    const lines = txt
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && !/Deprecated Feature|Permission error while accessing|^File "|^\s+File "|Traceback|^\s+[a-z_]+ = |^\s+r = subprocess|^\s+return |^\s+raise |^\s+main\(\)|^\s+download_source_file|^\s+get_info/.test(l));
+    const clean = lines.join("\n").slice(0, 700);
+    return clean || "";
+  } catch (e) {
+    return "";
+  }
+}
+
 async function statusFor(env, id) {
   const found = await findRun(env, id);
   if (found.error) return { state: "queued", error: null };
@@ -214,13 +250,17 @@ async function statusFor(env, id) {
   }
 
   if (run.conclusion !== "success") {
+    let why = "";
+    if (run.conclusion !== "cancelled") {
+      why = await failureReason(env, "clips-" + id);
+    }
     return Object.assign(
       {
         state: "failed",
         error:
           run.conclusion === "cancelled"
             ? "التشغيل توقف."
-            : "التشغيل ما كملش. عادةً السبب هو رابط الفود (فود محذوف، خاص، ولا ماشي ديال كِيك).",
+            : (why || "التشغيل ما كملش. عادةً السبب هو الرابط (فود محذوف، خاص، ولا الفيديو محجوب)."),
       },
       base
     );
@@ -260,14 +300,17 @@ async function handleRun(request, env) {
     return json({ error: "الطلب ماشي JSON صحيح." }, 400);
   }
 
-  const vod = cleanVod(body.vod_url);
+  const vod = cleanVideo(body.vod_url);
   if (!vod) {
-    return json({ error: "الرابط ماشي ديال فود فـ كِيك. خاصو يكون بحال kick.com/channel/videos/… ولا kick.com/channel?video=…" }, 400);
+    return json({ error: "الرابط ماشي ديال فود فـ كِيك ولا فيديو فـ يوتيوب. خاصو يكون بحال kick.com/channel/videos/… ولا youtube.com/watch?v=…" }, 400);
   }
 
-  const alive = await vodExists(vod.channel, vod.id);
-  if (alive === false) {
-    return json({ error: "هاد الفود ماكاينش ولا تحيّد من كِيك (كِيك كيحيد الفودات القديمة من بعد شي أيام). حل القناة واختار فود جديد." }, 404);
+  // فحص واش الفود مازال كاين كيدار غير لـكِيك (يوتيوب عندو فحصو فـ yt-dlp).
+  if (vod.platform === "kick") {
+    const alive = await vodExists(vod.channel, vod.id);
+    if (alive === false) {
+      return json({ error: "هاد الفود ماكاينش ولا تحيّد من كِيك (كِيك كيحيد الفودات القديمة من بعد شي أيام). حل القناة واختار فود جديد." }, 404);
+    }
   }
 
   const ip = request.headers.get("cf-connecting-ip") || "";
@@ -340,3 +383,4 @@ export default {
     return json({ error: "not found" }, 404);
   },
 };
+
