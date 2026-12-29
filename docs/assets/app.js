@@ -73,6 +73,10 @@
     if (!raw) return null;
     var s = String(raw).trim();
     var m = s.match(/^(?:https?:\/\/)?(?:www\.)?kick\.com\/([A-Za-z0-9_.\-]{2,})\/videos\/([0-9a-fA-F\-]{8,})/i);
+    if (!m) {
+      // الرابط اللي كيكون فالبحبوحة فوق ملي كتشوف الفود: kick.com/<channel>?video=<id>
+      m = s.match(/^(?:https?:\/\/)?(?:www\.)?kick\.com\/([A-Za-z0-9_.\-]{2,})\/?(?:[?#][^#]*?)?\bvideo=([0-9a-fA-F\-]{8,})/i);
+    }
     if (!m) return null;
     return {
       channel: m[1],

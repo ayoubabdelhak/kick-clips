@@ -37,12 +37,35 @@ function json(body, status, extra) {
 }
 
 const VOD_RE = /^https?:\/\/(?:www\.)?kick\.com\/([A-Za-z0-9_.-]{2,})\/videos\/([0-9a-fA-F-]{8,})\/?$/;
+const VOD_Q_RE = /^https?:\/\/(?:www\.)?kick\.com\/([A-Za-z0-9_.-]{2,})\/?(?:[?#][^#]*?)?\bvideo=([0-9a-fA-F-]{8,})/i;
+const KICK_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 
 function cleanVod(u) {
   if (typeof u !== "string") return null;
-  const m = u.trim().match(VOD_RE);
+  const s = u.trim();
+  const m = s.match(VOD_RE) || s.match(VOD_Q_RE);
   if (!m) return null;
-  return "https://kick.com/" + m[1] + "/videos/" + m[2];
+  return { url: "https://kick.com/" + m[1] + "/videos/" + m[2], channel: m[1], id: m[2] };
+}
+
+// كيتحقق واش الفود مازال كاين فـ كِيك (كِيك كيحيد الفودات القديمة).
+// كيرجع true/false، ولا null إلا ما قدرناش نتأكدو.
+async function vodExists(channel, id) {
+  try {
+    const r = await fetch(
+      "https://kick.com/api/v2/channels/" + encodeURIComponent(channel) + "/videos",
+      { headers: { "user-agent": KICK_UA, accept: "application/json" } }
+    );
+    if (!r.ok) return null;
+    const list = await r.json();
+    if (!Array.isArray(list) || !list.length) return null;
+    return list.some((v) => {
+      const uuid = (v && v.video && v.video.uuid) || (v && v.uuid) || "";
+      return String(uuid).toLowerCase() === String(id).toLowerCase();
+    });
+  } catch (e) {
+    return null;
+  }
 }
 
 function clampInt(v, lo, hi, dflt) {
@@ -239,7 +262,12 @@ async function handleRun(request, env) {
 
   const vod = cleanVod(body.vod_url);
   if (!vod) {
-    return json({ error: "الرابط ماشي ديال فود فـ كِيك. خاصو يكون بحال kick.com/channel/videos/…" }, 400);
+    return json({ error: "الرابط ماشي ديال فود فـ كِيك. خاصو يكون بحال kick.com/channel/videos/… ولا kick.com/channel?video=…" }, 400);
+  }
+
+  const alive = await vodExists(vod.channel, vod.id);
+  if (alive === false) {
+    return json({ error: "هاد الفود ماكاينش ولا تحيّد من كِيك (كِيك كيحيد الفودات القديمة من بعد شي أيام). حل القناة واختار فود جديد." }, 404);
   }
 
   const ip = request.headers.get("cf-connecting-ip") || "";
@@ -250,7 +278,7 @@ async function handleRun(request, env) {
   const id = newId();
   const inputs = {
     request_id: id,
-    vod_url: vod,
+    vod_url: vod.url,
     clips: String(clampInt(body.clips, 1, 10, 5)),
     clip_len: String(clampInt(body.clip_len, 15, 180, 60)),
     reel: body.reel === false ? "no" : "yes",
