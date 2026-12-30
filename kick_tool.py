@@ -158,6 +158,9 @@ def yt_base():
     if os.path.isfile(os.path.join(TOOLS,"ffmpeg")):
         base+=["--ffmpeg-location",TOOLS]
     base+=yt_js_args()
+    # يوتيوب كيحيد الفورمات اللي محتاجة PO token، وكيبقاو غير storyboards.
+    # missing_pot كيرجعهم، ومع الكوكيز غالبا كيتنزّلو عادي.
+    base+=["--extractor-args", "youtube:formats=missing_pot"]
     base+=EXTRA_YT_ARGS
     return base
 
