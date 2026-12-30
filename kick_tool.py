@@ -68,7 +68,7 @@ def parse_ts(s):
 # يوتيوب كيبدل شمن player client كيعطي فورمات مباشرة. إلا الـ client الافتراضي
 # رجع "Requested format is not available" (كوكيز + فورمات SABR)، كنجربو clients
 # آخرين حتى واحد يخدم، ومن بعد كنكملو بيه حتى فـ التحميل.
-YT_CLIENT_CANDIDATES = ["tv", "web_safari", "mweb", "android_vr", "ios", "web_embedded", "android"]
+YT_CLIENT_CANDIDATES = ["tv", "web_safari", "mweb", "android_vr", "ios", "web_embedded", "web_creator", "tv_simply", "android"]
 
 def _format_error(err):
     low = (err or "").lower()
@@ -94,6 +94,17 @@ def get_info(url):
     if bot:
         raise RuntimeError(bot + "\n\n" + (err or "")[-2000:])
     if _format_error(err):
+        # تشخيص: واش أصلا كاينين فورمات فـ الرد ديال يوتيوب ولا غير storyboards
+        diag, derr = _yt_json(url, ["--ignore-no-formats-error"])
+        if diag is not None:
+            fs = diag.get("formats") or []
+            log(f" formats={len(fs)}")
+            for f in fs[:12]:
+                log("  id=%s h=%s v=%s a=%s proto=%s" % (f.get("format_id"), f.get("height"),
+                    f.get("vcodec"), f.get("acodec"), f.get("protocol")))
+        else:
+            lastd = ((derr or "").strip().splitlines() or [""])[-1]
+            log(" ! تشخيص فشل: " + lastd[:160])
         for cl in YT_CLIENT_CANDIDATES:
             log(f" ! الفورمات ما كايناش فـ default، كنجرب player_client={cl}")
             info2, err2 = _yt_json(url, ["--extractor-args", f"youtube:player_client={cl}"])
