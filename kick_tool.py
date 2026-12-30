@@ -65,14 +65,46 @@ def parse_ts(s):
     return float(s)
 
 # ---------- yt-dlp helpers ----------
-def get_info(url):
-    cmd = yt_base() + ["--no-warnings", "--dump-json", url]
+# يوتيوب كيبدل شمن player client كيعطي فورمات مباشرة. إلا الـ client الافتراضي
+# رجع "Requested format is not available" (كوكيز + فورمات SABR)، كنجربو clients
+# آخرين حتى واحد يخدم، ومن بعد كنكملو بيه حتى فـ التحميل.
+YT_CLIENT_CANDIDATES = ["tv", "web_safari", "mweb", "android_vr", "ios", "web_embedded", "android"]
+
+def _format_error(err):
+    low = (err or "").lower()
+    return ("requested format is not available" in low) or ("no video formats found" in low)
+
+def _yt_json(url, extra=None):
+    cmd = yt_base() + ["--no-warnings"] + list(extra or []) + ["--dump-json", url]
     r = subprocess.run(cmd, capture_output=True, text=True)
-    if r.returncode != 0:
-        bot = bot_check_error(r.stderr)
-        raise RuntimeError((bot + "\n\n" if bot else "") + "yt-dlp فشل:\n" + (r.stderr or "")[-2000:])
-    lines = [l for l in r.stdout.strip().splitlines() if l.strip()]
-    return json.loads(lines[0])
+    if r.returncode == 0:
+        lines = [l for l in (r.stdout or "").strip().splitlines() if l.strip()]
+        if lines:
+            try:
+                return json.loads(lines[0]), None
+            except Exception as e:
+                return None, "json parse: %s" % e
+    return None, (r.stderr or "")
+
+def get_info(url):
+    info, err = _yt_json(url)
+    if info:
+        return info
+    bot = bot_check_error(err)
+    if bot:
+        raise RuntimeError(bot + "\n\n" + (err or "")[-2000:])
+    if _format_error(err):
+        for cl in YT_CLIENT_CANDIDATES:
+            log(f" ! الفورمات ما كايناش فـ default، كنجرب player_client={cl}")
+            info2, err2 = _yt_json(url, ["--extractor-args", f"youtube:player_client={cl}"])
+            if info2:
+                EXTRA_YT_ARGS.extend(["--extractor-args", f"youtube:player_client={cl}"])
+                log(f" + player_client={cl} خدم، غادي نكمل بيه")
+                return info2
+            last = ((err2 or "").strip().splitlines() or [""])[-1]
+            log(f" ! player_client={cl} فشل: {last[:200]}")
+        raise RuntimeError("yt-dlp فشل: الفورمات ما كايناش حتى مع الكوكيز\n" + (err or "")[-1500:])
+    raise RuntimeError("yt-dlp فشل:\n" + (err or "")[-2000:])
 
 def pick_format(info, want_height):
     """يرجع (format_id_or_selector, direct_url)"""
