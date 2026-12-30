@@ -33,6 +33,7 @@ def find_ffmpeg():
 
 FFMPEG = find_ffmpeg()
 EXTRA_YT_ARGS = []  # مثلا --cookies-from-browser chrome (لـ YouTube)
+COOKIES_FILE = None  # ملف كوكيز يوتيوب: كنستعملوه غير إلا طلب يوتيوب تسجيل الدخول
 
 def log(*a): print(*a, flush=True)
 
@@ -92,6 +93,18 @@ def get_info(url):
         return info
     bot = bot_check_error(err)
     if bot:
+        # الكوكيز كتبدل الرد ديال يوتيوب: كيرجع غير storyboards بلا فورمات.
+        # لهذا كنستعملوها غير إلا كان يوتيوب طالب تسجيل الدخول.
+        if COOKIES_FILE and os.path.exists(COOKIES_FILE):
+            log(" ! يوتيوب طلب تسجيل الدخول، كنجرب بالكوكيز")
+            info2, err2 = _yt_json(url, ["--cookies", COOKIES_FILE])
+            if info2:
+                EXTRA_YT_ARGS.extend(["--cookies", COOKIES_FILE])
+                log(" + الكوكيز خدمو، غادي نكمل بيهم")
+                return info2
+            lastc = ((err2 or "").strip().splitlines() or [""])[-1]
+            log(" ! الكوكيز ما عطاوش فورمات: " + lastc[:200])
+            err = err2 or err
         raise RuntimeError(bot + "\n\n" + (err or "")[-2000:])
     if _format_error(err):
         # تشخيص: واش أصلا كاينين فورمات فـ الرد ديال يوتيوب ولا غير storyboards
@@ -498,10 +511,11 @@ def main():
     ap.add_argument("--cam-box", default="0.80,0.02,0.19,0.25", help="موضع الكام فالفيديو الأصلي x,y,w,h كنسب (افتراضي فوق-يمين)")
     ap.add_argument("--watermark", default=None, help="النص فالحدود بين الكام واللعب (افتراضي @الستريمر)")
     args = ap.parse_args()
+    global COOKIES_FILE
     if args.cookies_from_browser:
         EXTRA_YT_ARGS.extend(["--cookies-from-browser", args.cookies_from_browser])
     if args.cookies_file:
-        EXTRA_YT_ARGS.extend(["--cookies", args.cookies_file])
+        COOKIES_FILE = args.cookies_file
 
     is_url = args.source.lower().startswith("http")
     pre = args.pre if args.pre is not None else args.clip_len // 3
