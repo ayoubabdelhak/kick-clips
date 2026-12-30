@@ -1,0 +1,14 @@
+# run 3 at 2026-12-30T21:09:08Z
+yt-dlp: 2026.12.12
+ip: 172.210.0.99
+clients: default
+videos: dQw4w9WgXcQ UXgDrxV48ig
+extra: 
+
+dQw4w9WgXcQ | default | rc=0 | OK
+UXgDrxV48ig | default | rc=1 | ERROR: [youtube] UXgDrxV48ig: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for
+
+## retry: default client, first video, 3x
+dQw4w9WgXcQ | default try1 | rc=0 | OK
+dQw4w9WgXcQ | default try2 | rc=0 | OK
+dQw4w9WgXcQ | default try3 | rc=0 | OK
